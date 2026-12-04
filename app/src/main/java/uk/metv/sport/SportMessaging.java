@@ -1,0 +1,15 @@
+package uk.metv.sport;
+import android.app.*;
+import android.content.*;
+import android.os.Build;
+import com.google.firebase.messaging.*;
+import java.util.Map;
+import org.json.JSONArray;
+
+public final class SportMessaging extends FirebaseMessagingService {
+    static final String TOPIC="metv-public-v1", CHANNEL="match_events", PREFS="sport_push";
+    static void channel(Context c){if(Build.VERSION.SDK_INT>=26){NotificationChannel ch=new NotificationChannel(CHANNEL,"Match notifications",NotificationManager.IMPORTANCE_HIGH);c.getSystemService(NotificationManager.class).createNotificationChannel(ch);}}
+    static boolean follows(String raw,Map<String,String> d){try{JSONArray list=new JSONArray(raw);for(int i=0;i<list.length();i++){JSONArray k=new JSONArray(list.getString(i));if(!k.getString(0).equals(d.get("country")))continue;String v=k.getString(1);if(v.equals("team:"+d.get("home"))||v.equals("team:"+d.get("away"))||v.equals("comp:"+d.get("competition"))||v.equals("match:"+d.get("fixture")))return true;}}catch(Exception ignored){}return false;}
+    @Override public void onNewToken(String token){if(getSharedPreferences(PREFS,0).getBoolean("enabled",false))FirebaseMessaging.getInstance().subscribeToTopic(TOPIC);}
+    @Override public void onMessageReceived(RemoteMessage m){Map<String,String>d=m.getData();android.content.SharedPreferences p=getSharedPreferences(PREFS,0);if(!p.getBoolean("enabled",false))return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;String type=d.get("type");if(!"test".equals(type)&&(!follows(p.getString("favourites","[]"),d)||!p.getString("types","kickoff,goal,red,halftime,fulltime").contains(type==null?"INVALID":type)))return;String id=d.get("id");if(id==null||p.getBoolean("seen_"+id,false))return;String path=d.get("path");if(path==null||!path.startsWith("/app/"))return;channel(this);Intent intent=new Intent(this,MainActivity.class).putExtra("sport_path",path).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);PendingIntent pi=PendingIntent.getActivity(this,id.hashCode(),intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);b.setSmallIcon(R.drawable.ic_notification).setContentTitle(d.get("title")).setContentText(d.get("body")).setStyle(new Notification.BigTextStyle().bigText(d.get("body"))).setContentIntent(pi).setAutoCancel(true).setWhen(System.currentTimeMillis()).setPriority(Notification.PRIORITY_HIGH);getSystemService(NotificationManager.class).notify(id,id.hashCode(),b.build());p.edit().putBoolean("seen_"+id,true).apply();}
+}
