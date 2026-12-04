@@ -1,0 +1,60 @@
+name: Build MeTV Sport APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      METV_ORIGIN: ${{ vars.METV_ORIGIN }}
+      SPORT_KEYSTORE_BASE64: ${{ secrets.SPORT_KEYSTORE_BASE64 }}
+      SPORT_KEYSTORE_PASSWORD: ${{ secrets.SPORT_KEYSTORE_PASSWORD }}
+      SPORT_KEY_ALIAS: ${{ secrets.SPORT_KEY_ALIAS }}
+      SPORT_KEY_PASSWORD: ${{ secrets.SPORT_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Configure build and signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in METV_ORIGIN SPORT_KEYSTORE_BASE64 SPORT_KEYSTORE_PASSWORD SPORT_KEY_ALIAS SPORT_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then echo "Missing repository setting: $name"; exit 1; fi
+          done
+          umask 077
+          printf '%s' "$SPORT_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sport-release.p12"
+          echo "SPORT_KEYSTORE_PATH=$RUNNER_TEMP/sport-release.p12" >> "$GITHUB_ENV"
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build signed release
+        run: gradle --no-daemon "-PmetvOrigin=$METV_ORIGIN" :app:assembleRelease
+      - name: Verify and prepare publication files
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          mkdir -p publish
+          python3 - <<'PY'
+          import json, pathlib, re, shutil
+          gradle=pathlib.Path('app/build.gradle').read_text()
+          version=re.search(r"versionName\s+'([0-9.]+)'",gradle)[1]
+          code=int(re.search(r'versionCode\s+(\d+)',gradle)[1])
+          name=f'MeTV-Sport-{version}.apk'
+          shutil.copyfile('app/build/outputs/apk/release/app-release.apk', 'publish/'+name)
+          pathlib.Path('publish/release.json').write_text(json.dumps(dict(available=True,version=version,versionCode=code,apk='/app/downloads/'+name,channel='Direct download')))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MeTV-Sport-signed-APK
+          path: publish/
+          if-no-files-found: error
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sport-release.p12"
