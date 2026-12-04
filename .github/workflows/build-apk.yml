@@ -34,6 +34,15 @@ jobs:
           printf '%s' "$SPORT_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sport-release.p12"
           echo "SPORT_KEYSTORE_PATH=$RUNNER_TEMP/sport-release.p12" >> "$GITHUB_ENV"
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Configure Firebase
+        env:
+          FIREBASE_CONFIG: ${{ secrets.FIREBASE_ANDROID_CONFIG }}
+        run: |
+          if [ -z "$FIREBASE_CONFIG" ]; then
+            echo "Missing Firebase configuration secret"
+            exit 1
+          fi
+          printf '%s' "$FIREBASE_CONFIG" > app/google-services.json
       - name: Build signed release
         run: gradle --no-daemon "-PmetvOrigin=$METV_ORIGIN" :app:assembleRelease
       - name: Verify and prepare publication files
