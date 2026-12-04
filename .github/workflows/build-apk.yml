@@ -18,11 +18,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
       - name: Configure build and signing
         shell: bash
         run: |
@@ -36,13 +36,10 @@ jobs:
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Configure Firebase
         env:
-          FIREBASE_CONFIG: ${{ secrets.FIREBASE_ANDROID_CONFIG }}
+          FIREBASE_ANDROID_CONFIG: ${{ secrets.FIREBASE_ANDROID_CONFIG }}
         run: |
-          if [ -z "$FIREBASE_CONFIG" ]; then
-            echo "Missing Firebase configuration secret"
-            exit 1
-          fi
-          printf '%s' "$FIREBASE_CONFIG" > app/google-services.json
+          test -n "$FIREBASE_ANDROID_CONFIG" || { echo "Missing FIREBASE_ANDROID_CONFIG secret"; exit 1; }
+          printf '%s' "$FIREBASE_ANDROID_CONFIG" > app/google-services.json
       - name: Build signed release
         run: gradle --no-daemon "-PmetvOrigin=$METV_ORIGIN" :app:assembleRelease
       - name: Verify and prepare publication files
